@@ -1,0 +1,26 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    match /atas/{fileName} {
+      // Leitura pública do PDF oficial apenas por nome exato (sem listar o diretório)
+      allow get: if fileName.matches('^[a-f0-9]{32}\\.pdf$');
+      allow list: if false;
+
+      // Upload restrito a PDF de até 10 MB no formato {codigo}.pdf
+      // Nota: sem autenticação Google a pedido do usuário.
+      allow create: if fileName.matches('^[a-f0-9]{32}\\.pdf$')
+        && request.resource.size > 0
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType == 'application/pdf';
+
+      // Impede sobrescrever ou apagar uma ata já vinculada a QR Code
+      allow update, delete: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

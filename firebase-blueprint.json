@@ -1,0 +1,137 @@
+{
+  "entities": {
+    "Treinamento": {
+      "title": "Treinamento",
+      "description": "Registro de ata de treinamento com metadados, referência ao PDF oficial e código público para QR Code.",
+      "type": "object",
+      "properties": {
+        "codigo": {
+          "type": "string",
+          "description": "Identificador aleatório hexadecimal de 32 caracteres usado como ID do documento e na URL do QR Code.",
+          "minLength": 32,
+          "maxLength": 32,
+          "pattern": "^[a-f0-9]{32}$"
+        },
+        "titulo": {
+          "type": "string",
+          "description": "Título do treinamento.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "data": {
+          "type": "string",
+          "description": "Data do treinamento no formato ISO YYYY-MM-DD.",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "instrutor": {
+          "type": "string",
+          "description": "Nome do instrutor responsável.",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "local": {
+          "type": "string",
+          "description": "Local ou modalidade do treinamento.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "carga": {
+          "type": "number",
+          "description": "Carga horária em horas (0.5 a 1000)."
+        },
+        "participantes": {
+          "type": "array",
+          "description": "Lista limitada de nomes de participantes (até 500 itens)."
+        },
+        "arquivoNome": {
+          "type": "string",
+          "description": "Nome original do arquivo PDF anexado.",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "arquivoUrl": {
+          "type": "string",
+          "description": "URL de download do Firebase Storage quando storageMode é 'storage'; vazio quando storageMode é 'firestore'.",
+          "minLength": 0,
+          "maxLength": 1000
+        },
+        "storageMode": {
+          "type": "string",
+          "description": "Define onde o PDF oficial está persistido.",
+          "enum": ["storage", "firestore"]
+        },
+        "chunkCount": {
+          "type": "number",
+          "description": "Quantidade de blocos em pdfChunks (0 para Storage, 1 a 25 para Firestore)."
+        },
+        "arquivoTamanho": {
+          "type": "number",
+          "description": "Tamanho real do arquivo PDF em bytes (1 a 10485760)."
+        },
+        "criadoEm": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor (serverTimestamp())."
+        }
+      },
+      "required": [
+        "codigo",
+        "titulo",
+        "data",
+        "instrutor",
+        "local",
+        "carga",
+        "participantes",
+        "arquivoNome",
+        "arquivoUrl",
+        "storageMode",
+        "chunkCount",
+        "arquivoTamanho",
+        "criadoEm"
+      ]
+    },
+    "PdfChunk": {
+      "title": "PdfChunk",
+      "description": "Bloco base64 do arquivo PDF oficial quando persistido na subcoleção pdfChunks do Firestore.",
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "number",
+          "description": "Índice sequencial do bloco (0 a 24)."
+        },
+        "data": {
+          "type": "string",
+          "description": "Conteúdo binário do bloco codificado em Base64.",
+          "minLength": 1,
+          "maxLength": 700000
+        },
+        "criadoEm": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp do servidor (serverTimestamp())."
+        }
+      },
+      "required": [
+        "index",
+        "data",
+        "criadoEm"
+      ]
+    }
+  },
+  "firestore": {
+    "/treinamentos/{codigo}": {
+      "schema": {
+        "$ref": "#/entities/Treinamento"
+      },
+      "description": "Documentos de atas de treinamento com acesso direto pelo painel simples e consulta pública por código hexadecimal de 32 caracteres."
+    },
+    "/treinamentos/{codigo}/pdfChunks/{chunkId}": {
+      "schema": {
+        "$ref": "#/entities/PdfChunk"
+      },
+      "description": "Subcoleção opcional contendo blocos Base64 do PDF oficial quando o Firebase Storage não estiver habilitado no projeto."
+    }
+  }
+}

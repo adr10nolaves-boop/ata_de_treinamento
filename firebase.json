@@ -1,0 +1,9 @@
+{
+  "firestore": {
+    "database": "ai-studio-atasdetreinament-1c515e80-9a6a-4afd-89af-b109bbc49140",
+    "rules": "firestore.rules"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  }
+}

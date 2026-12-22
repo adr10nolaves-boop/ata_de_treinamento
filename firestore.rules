@@ -1,0 +1,128 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (default deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function isValidCodigo(codigo) {
+      return codigo is string && codigo.size() == 32 && codigo.matches('^[a-f0-9]{32}$');
+    }
+
+    function isValidChunkId(chunkId) {
+      return chunkId is string && chunkId.size() <= 2 && chunkId.matches('^([0-9]|1[0-9]|2[0-4])$');
+    }
+
+    function isValidText(value, minLen, maxLen) {
+      return value is string && value.size() >= minLen && value.size() <= maxLen;
+    }
+
+    function isValidTreinamento(data, codigo) {
+      let requiredFields = [
+        'codigo',
+        'titulo',
+        'data',
+        'instrutor',
+        'local',
+        'carga',
+        'participantes',
+        'arquivoNome',
+        'arquivoUrl',
+        'storageMode',
+        'chunkCount',
+        'arquivoTamanho',
+        'criadoEm'
+      ];
+
+      return data.keys().hasAll(requiredFields)
+        && data.keys().hasOnly(requiredFields)
+        && data.codigo == codigo
+        && isValidCodigo(data.codigo)
+        && isValidText(data.titulo, 1, 200)
+        && data.data is string
+        && data.data.size() == 10
+        && data.data.matches('^\\d{4}-\\d{2}-\\d{2}$')
+        && isValidText(data.instrutor, 1, 150)
+        && isValidText(data.local, 1, 200)
+        && (data.carga is int || data.carga is float)
+        && data.carga > 0
+        && data.carga <= 1000
+        && data.participantes is list
+        && data.participantes.size() <= 500
+        && (data.participantes.size() == 0 || (data.participantes[0] is string && data.participantes[0].size() <= 150))
+        && isValidText(data.arquivoNome, 1, 255)
+        && data.arquivoUrl is string
+        && data.arquivoUrl.size() <= 1000
+        && data.storageMode is string
+        && (
+          (data.storageMode == 'storage'
+            && data.arquivoUrl.matches('^https://firebasestorage\\.googleapis\\.com/.*')
+            && data.chunkCount is int
+            && data.chunkCount == 0)
+          ||
+          (data.storageMode == 'firestore'
+            && data.arquivoUrl == ''
+            && data.chunkCount is int
+            && data.chunkCount >= 1
+            && data.chunkCount <= 25)
+        )
+        && data.arquivoTamanho is int
+        && data.arquivoTamanho > 0
+        && data.arquivoTamanho <= 10485760
+        && data.criadoEm == request.time;
+    }
+
+    function isValidPdfChunk(data, chunkId) {
+      let requiredFields = ['index', 'data', 'criadoEm'];
+
+      return data.keys().hasAll(requiredFields)
+        && data.keys().hasOnly(requiredFields)
+        && data.index is int
+        && data.index >= 0
+        && data.index <= 24
+        && string(data.index) == chunkId
+        && isValidText(data.data, 1, 700000)
+        && data.criadoEm == request.time;
+    }
+
+    // Atas de treinamento
+    // Nota: sem autenticação Google a pedido do usuário; todas as escritas seguem validação estrita de schema e tamanho.
+    match /treinamentos/{codigo} {
+      allow get: if isValidCodigo(codigo);
+      allow list: if request.query.limit != null && request.query.limit <= 100;
+      allow create: if isValidCodigo(codigo) && isValidTreinamento(incoming(), codigo);
+      allow update: if false;
+      allow delete: if isValidCodigo(codigo);
+
+      // Blocos Base64 do PDF oficial (usados quando Firebase Storage não estiver habilitado)
+      match /pdfChunks/{chunkId} {
+        allow get: if isValidCodigo(codigo)
+          && isValidChunkId(chunkId)
+          && exists(/databases/$(database)/documents/treinamentos/$(codigo));
+
+        allow list: if isValidCodigo(codigo)
+          && request.query.limit != null
+          && request.query.limit <= 30
+          && exists(/databases/$(database)/documents/treinamentos/$(codigo));
+
+        allow create: if isValidCodigo(codigo)
+          && isValidChunkId(chunkId)
+          && isValidPdfChunk(incoming(), chunkId)
+          && exists(/databases/$(database)/documents/treinamentos/$(codigo));
+
+        allow update: if false;
+
+        allow delete: if isValidCodigo(codigo)
+          && isValidChunkId(chunkId)
+          && exists(/databases/$(database)/documents/treinamentos/$(codigo));
+      }
+    }
+  }
+}

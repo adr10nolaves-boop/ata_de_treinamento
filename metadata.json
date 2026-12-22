@@ -1,0 +1,6 @@
+{
+  "name": "Atas de Treinamento",
+  "description": "Cadastro e consulta pública de atas de treinamento com armazenamento no Firebase (Firestore + Storage) e geração de QR Code.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

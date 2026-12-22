@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atas de Treinamento</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{color-scheme:light;--fundo:#eef1f4;--papel:#fff;--tinta:#172431;--suave:#566575;--linha:#c9d2dc;--azul:#14508c;--selo:#f2b705}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--fundo:#101820;--papel:#19242f;--tinta:#e8eef4;--suave:#a3b1bf;--linha:#344453;--azul:#5aa2e6}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--fundo);color:var(--tinta);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+header{display:flex;justify-content:space-between;align-items:center;gap:1rem;padding:1rem 1.5rem;background:var(--papel);border-bottom:4px solid var(--selo)}
+h1,h2{margin:0 0 1rem;line-height:1.2}
+header h1{margin:0;font-size:1.25rem}
+main{max-width:1000px;margin:auto;padding:1.5rem}
+section,dialog{background:var(--papel);color:var(--tinta);border:1px solid var(--linha);border-radius:6px;padding:1.5rem}
+.grade{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 1rem}
+label{display:block;margin-bottom:1rem;font-weight:600;font-size:.9rem}
+input,textarea{display:block;width:100%;margin-top:.3rem;padding:.6rem;font:inherit;color:var(--tinta);background:var(--papel);border:1px solid var(--linha);border-radius:4px}
+button,.botao{font:inherit;font-weight:600;padding:.6rem 1.1rem;border-radius:4px;border:1px solid var(--azul);background:var(--azul);color:var(--papel);cursor:pointer;text-decoration:none;display:inline-block}
+.sec{background:transparent;color:var(--azul)}
+:focus-visible{outline:3px solid var(--selo);outline-offset:2px}
+#lista{list-style:none;padding:0;margin:0}
+#lista li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.75rem;padding:.9rem 0;border-top:1px solid var(--linha)}
+small{display:block;color:var(--suave)}
+#historico{margin-top:1.5rem}
+dialog{text-align:center;max-width:340px}
+#qr{display:inline-block;background:#fff;padding:16px}
+.acoes{display:flex;flex-wrap:wrap;gap:.5rem;justify-content:center;margin-top:1rem}
+#codigo{word-break:break-all}
+</style>
+</head>
+<body>
+
+  <header>
+    <h1>Atas de Treinamento</h1>
+  </header>
+  <main>
+    <section>
+      <h2>Cadastrar treinamento</h2>
+      <form id="formTreino">
+        <div class="grade">
+          <label>Título <input name="titulo" required></label>
+          <label>Data <input type="date" name="data" required></label>
+          <label>Instrutor <input name="instrutor" required></label>
+          <label>Local <input name="local" required></label>
+          <label>Carga horária (horas) <input type="number" name="carga" min="0.5" step="0.5" required></label>
+          <label>Ata em PDF (até 10 MB) <input type="file" name="ata" accept="application/pdf" required></label>
+        </div>
+        <label>Participantes (um por linha) <textarea name="participantes" rows="3"></textarea></label>
+        <button>Salvar e gerar QR Code</button>
+        <small id="erro" role="alert"></small>
+      </form>
+    </section>
+    <section id="historico">
+      <h2>Treinamentos cadastrados</h2>
+      <ul id="lista"><li>Nenhum treinamento ainda. Preencha o formulário acima.</li></ul>
+    </section>
+  </main>
+
+<dialog id="modal">
+  <h2 id="qrTitulo"></h2>
+  <div id="qr"></div>
+  <small id="codigo"></small>
+  <div class="acoes">
+    <button id="baixar">Baixar QR Code</button>
+    <a class="botao sec" id="abrir" target="_blank">Abrir ata</a>
+    <button class="sec" id="fechar">Fechar</button>
+  </div>
+</dialog>
+
+<script>
+// Troque pelo endereço do seu servidor quando o back-end existir
+const URL_BASE = "https://seu-dominio.com.br/ata/";
+const $ = id => document.getElementById(id);
+const treinamentos = []; // em memória: some ao recarregar a página
+
+// Código aleatório e difícil de adivinhar para cada ata
+const gerarCodigo = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+
+$("formTreino").onsubmit = e => {
+  e.preventDefault();
+  const dados = Object.fromEntries(new FormData(e.target));
+  const arquivo = dados.ata;
+  if (arquivo.type !== "application/pdf" || arquivo.size > 10 * 1024 * 1024) {
+    $("erro").textContent = "Anexe um arquivo PDF de até 10 MB.";
+    return;
+  }
+  $("erro").textContent = "";
+  const treino = { ...dados, codigo: gerarCodigo(), arquivoUrl: URL.createObjectURL(arquivo) };
+  treinamentos.unshift(treino);
+  listar();
+  e.target.reset();
+  mostrarQR(treino);
+};
+
+function listar() {
+  $("lista").replaceChildren(...treinamentos.map(t => {
+    const li = document.createElement("li");
+    const info = document.createElement("div");
+    const nome = document.createElement("strong");
+    const det = document.createElement("small");
+    const btn = document.createElement("button");
+    nome.textContent = t.titulo;
+    det.textContent = `${t.data.split("-").reverse().join("/")}, ${t.instrutor}, ${t.local}, ${t.carga} h`;
+    btn.textContent = "Ver QR Code";
+    btn.className = "sec";
+    btn.onclick = () => mostrarQR(t);
+    info.append(nome, det);
+    li.append(info, btn);
+    return li;
+  }));
+}
+
+function mostrarQR(t) {
+  $("qrTitulo").textContent = t.titulo;
+  $("qr").replaceChildren();
+  if (window.QRCode) new QRCode($("qr"), { text: URL_BASE + t.codigo, width: 220, height: 220 });
+  else $("qr").textContent = "Não foi possível carregar o gerador. Verifique a internet.";
+  $("codigo").textContent = URL_BASE + t.codigo;
+  $("abrir").href = t.arquivoUrl;
+  $("modal").showModal();
+}
+
+$("fechar").onclick = () => $("modal").close();
+$("baixar").onclick = () => {
+  const canvas = $("qr").querySelector("canvas");
+  if (!canvas) return;
+  // Adiciona margem branca para facilitar a leitura impressa
+  const saida = document.createElement("canvas");
+  saida.width = saida.height = canvas.width + 40;
+  const ctx = saida.getContext("2d");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, saida.width, saida.height);
+  ctx.drawImage(canvas, 20, 20);
+  const a = document.createElement("a");
+  a.href = saida.toDataURL("image/png");
+  a.download = "qrcode-ata.png";
+  a.click();
+};
+</script>
+</body>
+</html>
