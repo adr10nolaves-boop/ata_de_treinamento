@@ -9,6 +9,7 @@
 <meta property="og:description" content="Cadastro e consulta pública de atas de treinamento com armazenamento no Firebase e QR Code.">
 <meta property="og:type" content="website">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js" defer></script>
 <style>
 :root{color-scheme:light;--fundo:#eef1f4;--papel:#fff;--tinta:#172431;--suave:#566575;--linha:#c9d2dc;--azul:#14508c;--selo:#f2b705;--erro:#b42318;--ok:#067647}
 @media (prefers-color-scheme:dark){:root{color-scheme:dark;--fundo:#101820;--papel:#19242f;--tinta:#e8eef4;--suave:#a3b1bf;--linha:#344453;--azul:#5aa2e6;--erro:#f97066;--ok:#47cd89}}
@@ -55,8 +56,16 @@ dialog::backdrop{background:rgba(16,24,32,.55)}
 .detalhes dd{margin:.2rem 0 0;font-weight:600}
 #consultaParticipantes{margin:.5rem 0 1rem;padding-left:1.25rem}
 .selo-doc{display:inline-block;font-size:.78rem;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--azul);margin-bottom:.5rem}
-#pdfViewerWrap{margin-top:1.25rem;border:1px solid var(--linha);border-radius:6px;overflow:hidden;background:var(--fundo)}
-#pdfViewerFrame{width:100%;height:70vh;min-height:420px;border:0;display:block}
+.participantes-box{margin:.75rem 0;border:1px solid var(--linha);border-radius:4px;padding:.55rem .85rem}
+.participantes-box summary{cursor:pointer;font-weight:600;font-size:.9rem;color:var(--azul)}
+.pdf-toolbar{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem;margin-top:1.1rem;padding:.75rem 1rem;background:var(--fundo);border:1px solid var(--linha);border-bottom:0;border-radius:6px 6px 0 0}
+.pdf-toolbar-acoes{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.pdf-info{font-size:.85rem;color:var(--suave);font-weight:600}
+#pdfViewerWrap{border:1px solid var(--linha);border-radius:0 0 6px 6px;overflow:hidden;background:#525659;padding:.75rem}
+#pdfPages{display:flex;flex-direction:column;align-items:center;gap:.75rem}
+#pdfPages canvas{display:block;max-width:100%;height:auto;background:#fff;box-shadow:0 2px 10px rgba(0,0,0,.28);border-radius:2px}
+#pdfLoadingMsg{margin:0;padding:1.25rem;text-align:center;color:#eef1f4;font-size:.95rem}
+#pdfViewerFrame{width:100%;height:78vh;min-height:480px;border:0;display:block;background:#fff;border-radius:2px}
 </style>
 </head>
 <body>
@@ -120,23 +129,26 @@ dialog::backdrop{background:rgba(16,24,32,.55)}
         <div><dt>Carga horária</dt><dd id="consultaCarga"></dd></div>
       </dl>
 
-      <div id="blocoParticipantes" hidden>
-        <strong>Participantes</strong>
+      <details id="blocoParticipantes" class="participantes-box" hidden>
+        <summary id="resumoParticipantes">Participantes</summary>
         <ul id="consultaParticipantes"></ul>
+      </details>
+
+      <small>Arquivo oficial: <span id="consultaArquivoNome"></span> · Código: <span id="consultaCodigo"></span></small>
+
+      <div class="pdf-toolbar">
+        <span class="pdf-info" id="pdfInfo">Carregando documento...</span>
+        <div class="pdf-toolbar-acoes">
+          <button class="botao compacto" id="consultaBaixarPdf" type="button" hidden>Baixar PDF</button>
+          <a class="botao compacto" id="consultaAbrirLink" target="_blank" rel="noopener noreferrer" download hidden>Baixar PDF</a>
+          <a class="botao sec compacto" id="consultaNovaAba" target="_blank" rel="noopener noreferrer" hidden>Abrir em nova aba</a>
+        </div>
       </div>
 
-      <small>Arquivo oficial: <span id="consultaArquivoNome"></span></small>
-      <small>Código de verificação: <span id="consultaCodigo"></span></small>
-
-      <div class="acoes acoes-esq">
-        <a class="botao" id="consultaAbrirLink" target="_blank" rel="noopener noreferrer" hidden>Abrir / baixar PDF oficial</a>
-        <button class="botao" id="consultaBaixarPdf" type="button" hidden>Baixar PDF oficial</button>
-        <button class="sec" id="consultaVisualizarPdf" type="button" hidden>Visualizar PDF</button>
-        <a class="botao sec" href="./">Área administrativa</a>
-      </div>
-
-      <div id="pdfViewerWrap" hidden>
-        <iframe id="pdfViewerFrame" title="Visualização da ata em PDF"></iframe>
+      <div id="pdfViewerWrap">
+        <p id="pdfLoadingMsg">Abrindo documento PDF...</p>
+        <div id="pdfPages"></div>
+        <iframe id="pdfViewerFrame" title="Visualização da ata em PDF" hidden></iframe>
       </div>
     </div>
   </section>
@@ -149,7 +161,7 @@ dialog::backdrop{background:rgba(16,24,32,.55)}
   <div class="acoes">
     <button id="baixar" type="button">Baixar QR Code</button>
     <button id="copiarLink" type="button" class="sec">Copiar link</button>
-    <a class="botao sec" id="abrir" target="_blank" rel="noopener noreferrer" hidden>Abrir ata</a>
+    <a class="botao sec" id="abrir" target="_blank" rel="noopener noreferrer">Abrir visualização</a>
     <button class="sec" id="abrirPdfBtn" type="button" hidden>Baixar PDF</button>
     <button class="sec" id="fechar" type="button">Fechar</button>
   </div>
@@ -252,6 +264,7 @@ testConnection();
 let treinamentos = [];
 let treinoModalAtual = null;
 let consultaAtual = null;
+let consultaBlob = null;
 let consultaBlobUrl = null;
 let deleteArmedCodigo = null;
 let deleteTimer = null;
@@ -465,6 +478,117 @@ function dispararDownloadBlob(blob, nomeArquivo) {
   setTimeout(() => URL.revokeObjectURL(url), 15000);
 }
 
+async function renderizarPdfNaTela(arrayBuffer) {
+  const pdfjs = window.pdfjsLib;
+  if (!pdfjs) return false;
+
+  pdfjs.GlobalWorkerOptions.workerSrc =
+    "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+
+  const loadingTask = pdfjs.getDocument({ data: arrayBuffer });
+  const pdf = await loadingTask.promise;
+  const pagesContainer = $("pdfPages");
+  pagesContainer.replaceChildren();
+
+  const wrapWidth = Math.max(280, $("pdfViewerWrap").clientWidth - 24);
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+  for (let num = 1; num <= pdf.numPages; num++) {
+    const page = await pdf.getPage(num);
+    const baseViewport = page.getViewport({ scale: 1 });
+    const cssScale = Math.min(wrapWidth / baseViewport.width, 2);
+    const viewport = page.getViewport({ scale: cssScale * dpr });
+
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    canvas.style.width = `${Math.floor(baseViewport.width * cssScale)}px`;
+    canvas.style.height = `${Math.floor(baseViewport.height * cssScale)}px`;
+    canvas.setAttribute("aria-label", `Página ${num} de ${pdf.numPages}`);
+
+    const ctx = canvas.getContext("2d");
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    pagesContainer.appendChild(canvas);
+  }
+
+  $("pdfInfo").textContent = `${pdf.numPages} página${pdf.numPages > 1 ? "s" : ""}`;
+  return true;
+}
+
+async function abrirPdfAutomaticamente(t) {
+  $("pdfLoadingMsg").hidden = false;
+  $("pdfLoadingMsg").textContent = "Abrindo documento PDF...";
+  $("pdfPages").replaceChildren();
+  $("pdfViewerFrame").hidden = true;
+  $("pdfInfo").textContent = "Carregando documento...";
+  $("consultaBaixarPdf").hidden = true;
+  $("consultaAbrirLink").hidden = true;
+  $("consultaNovaAba").hidden = true;
+
+  if (consultaBlobUrl) {
+    URL.revokeObjectURL(consultaBlobUrl);
+    consultaBlobUrl = null;
+  }
+  consultaBlob = null;
+
+  try {
+    let blob = null;
+    if (t.storageMode === "storage" && t.arquivoUrl) {
+      $("consultaAbrirLink").href = t.arquivoUrl;
+      $("consultaAbrirLink").download = t.arquivoNome || "ata-treinamento.pdf";
+      $("consultaAbrirLink").hidden = false;
+      $("consultaNovaAba").href = t.arquivoUrl;
+      $("consultaNovaAba").hidden = false;
+
+      try {
+        const resp = await fetch(t.arquivoUrl);
+        if (resp.ok) blob = await resp.blob();
+      } catch {
+        // Se CORS impedir leitura via fetch, exibe direto no iframe
+      }
+    } else {
+      blob = await carregarBlobPdfFirestore(t);
+    }
+
+    if (blob) {
+      consultaBlob = blob;
+      consultaBlobUrl = URL.createObjectURL(blob);
+      $("consultaBaixarPdf").hidden = false;
+      $("consultaAbrirLink").hidden = true;
+      $("consultaNovaAba").href = consultaBlobUrl;
+      $("consultaNovaAba").hidden = false;
+
+      let renderedWithPdfJs = false;
+      try {
+        const buffer = await blob.arrayBuffer();
+        renderedWithPdfJs = await renderizarPdfNaTela(buffer);
+      } catch (renderErr) {
+        console.warn("Fallback para visualizador nativo do navegador:", renderErr);
+      }
+
+      if (renderedWithPdfJs) {
+        $("pdfLoadingMsg").hidden = true;
+      } else {
+        $("pdfLoadingMsg").hidden = true;
+        $("pdfViewerFrame").src = consultaBlobUrl;
+        $("pdfViewerFrame").hidden = false;
+        $("pdfInfo").textContent = "Visualização do PDF";
+      }
+    } else if (t.storageMode === "storage" && t.arquivoUrl) {
+      $("pdfLoadingMsg").hidden = true;
+      $("pdfViewerFrame").src = t.arquivoUrl;
+      $("pdfViewerFrame").hidden = false;
+      $("pdfInfo").textContent = "Visualização do PDF";
+    } else {
+      throw new Error("Documento PDF indisponível.");
+    }
+  } catch (err) {
+    $("pdfLoadingMsg").textContent = "Não foi possível exibir o PDF automaticamente.";
+    $("pdfInfo").textContent = "Erro ao abrir PDF";
+    $("consultaErro").textContent = mensagemAmigavel(err);
+  }
+}
+
 async function carregarConsultaPublica(codigo) {
   $("authCard").hidden = true;
   $("areaCadastro").hidden = true;
@@ -474,7 +598,6 @@ async function carregarConsultaPublica(codigo) {
   $("consultaStatus").hidden = false;
   $("consultaConteudo").hidden = true;
   $("consultaErro").textContent = "";
-  $("pdfViewerWrap").hidden = true;
 
   if (!REGEX_CODIGO.test(codigo)) {
     $("consultaStatus").hidden = true;
@@ -502,19 +625,9 @@ async function carregarConsultaPublica(codigo) {
     $("consultaArquivoNome").textContent = t.arquivoNome || `${codigo}.pdf`;
     $("consultaCodigo").textContent = codigo;
 
-    if (t.storageMode === "storage" && t.arquivoUrl) {
-      $("consultaAbrirLink").href = t.arquivoUrl;
-      $("consultaAbrirLink").hidden = false;
-      $("consultaBaixarPdf").hidden = true;
-      $("consultaVisualizarPdf").hidden = true;
-    } else {
-      $("consultaAbrirLink").hidden = true;
-      $("consultaBaixarPdf").hidden = false;
-      $("consultaVisualizarPdf").hidden = false;
-    }
-
     const participantes = Array.isArray(t.participantes) ? t.participantes.filter(Boolean) : [];
     if (participantes.length) {
+      $("resumoParticipantes").textContent = `Participantes (${participantes.length})`;
       $("consultaParticipantes").replaceChildren(
         ...participantes.map(nome => {
           const li = document.createElement("li");
@@ -529,6 +642,9 @@ async function carregarConsultaPublica(codigo) {
 
     $("consultaStatus").hidden = true;
     $("consultaConteudo").hidden = false;
+
+    // Abre e renderiza o PDF automaticamente na tela assim que a ata é aberta pelo QR Code
+    await abrirPdfAutomaticamente(t);
   } catch (err) {
     $("consultaStatus").hidden = true;
     $("consultaErro").textContent = mensagemAmigavel(err);
@@ -544,46 +660,16 @@ $("consultaBaixarPdf").onclick = async () => {
   if (!consultaAtual) return;
   const btn = $("consultaBaixarPdf");
   btn.disabled = true;
-  btn.textContent = "Preparando PDF...";
+  btn.textContent = "Baixando...";
   $("consultaErro").textContent = "";
   try {
-    const blob = await carregarBlobPdfFirestore(consultaAtual);
+    const blob = consultaBlob || (await carregarBlobPdfFirestore(consultaAtual));
     dispararDownloadBlob(blob, consultaAtual.arquivoNome);
   } catch (err) {
     $("consultaErro").textContent = mensagemAmigavel(err);
   } finally {
     btn.disabled = false;
-    btn.textContent = "Baixar PDF oficial";
-  }
-};
-
-$("consultaVisualizarPdf").onclick = async () => {
-  if (!consultaAtual) return;
-  const wrap = $("pdfViewerWrap");
-  const btn = $("consultaVisualizarPdf");
-
-  if (!wrap.hidden) {
-    wrap.hidden = true;
-    btn.textContent = "Visualizar PDF";
-    return;
-  }
-
-  btn.disabled = true;
-  btn.textContent = "Carregando...";
-  $("consultaErro").textContent = "";
-
-  try {
-    if (!consultaBlobUrl) {
-      const blob = await carregarBlobPdfFirestore(consultaAtual);
-      consultaBlobUrl = URL.createObjectURL(blob);
-      $("pdfViewerFrame").src = consultaBlobUrl;
-    }
-    wrap.hidden = false;
-    btn.textContent = "Ocultar PDF";
-  } catch (err) {
-    $("consultaErro").textContent = mensagemAmigavel(err);
-  } finally {
-    btn.disabled = false;
+    btn.textContent = "Baixar PDF";
   }
 };
 
@@ -761,15 +847,9 @@ function mostrarQR(t) {
   }
 
   $("codigo").textContent = linkPublico;
-
-  if (t.storageMode === "storage" && t.arquivoUrl) {
-    $("abrir").href = t.arquivoUrl;
-    $("abrir").hidden = false;
-    $("abrirPdfBtn").hidden = true;
-  } else {
-    $("abrir").hidden = true;
-    $("abrirPdfBtn").hidden = false;
-  }
+  $("abrir").href = linkPublico;
+  $("abrir").hidden = false;
+  $("abrirPdfBtn").hidden = t.storageMode === "storage" && Boolean(t.arquivoUrl);
 
   $("modal").showModal();
 }
